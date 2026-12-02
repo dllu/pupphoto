@@ -41,9 +41,13 @@ document.querySelectorAll(".overwrite-btn").forEach((button) => {
   button.onclick = async () => {
     const title = button.dataset.fileTitle;
     const photoIndex = Number(button.dataset.photoIndex);
+    const reasonInput = document.getElementById(`overwrite-reason-${photoIndex}`);
+    const reason = reasonInput.value.trim();
+    reasonInput.value = reason;
+    if (!reasonInput.reportValidity()) return;
     setBusy(`Overwriting ${title}...`);
     try {
-      const data = await postJson("/overwrite", { title, photo_index: photoIndex }, "overwrite");
+      const data = await postJson("/overwrite", { title, photo_index: photoIndex, reason }, "overwrite");
       if (photoCount === 1) {
         clearBusy("Overwrite complete. Redirecting...");
         window.location.href = data.redirect_url;

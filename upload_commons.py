@@ -2408,11 +2408,14 @@ def run_app(image_paths: Path | list[Path]) -> None:
         valid_titles = {item["title"] for item in prepared.sha1_matches}
         if title not in valid_titles:
             return jsonify({"error": "File is not in the matching SHA1 list"}), 400
+        reason = payload.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            return jsonify({"error": "Enter a reason for overwriting this file."}), 400
         try:
             redirect_url = commons_api.overwrite_file(
                 image_path=prepared.upload_path,
                 title=title,
-                summary=f"Uploading new version of {title} via pupphoto",
+                summary=reason.strip(),
             )
         except Exception as exc:
             return jsonify({"error": str(exc)}), 500

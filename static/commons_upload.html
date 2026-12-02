@@ -39,6 +39,9 @@
           <h2>Possible Existing Upload: {% if photos|length == 1 %}This photo{% else %}Photo {{ photo_index + 1 }}{% endif %}</h2>
           <p>Its raw SHA1 sum was found on Commons. Continue if this is intentionally different, or overwrite an existing file if this is a minor improved version.</p>
           {% if photo.raw_sha1sum %}<p><code>{{ photo.raw_sha1sum }}</code></p>{% endif %}
+          <label>Reason for overwriting (shown in Commons file history)
+            <input type="text" id="overwrite-reason-{{ photo_index }}" required>
+          </label>
           <ul>
             {% for match in photo.sha1_matches %}
             <li>

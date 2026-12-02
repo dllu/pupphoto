@@ -1130,12 +1130,7 @@ class BatchUploadFlowTest(unittest.TestCase):
     def test_single_photo_keeps_legacy_review_and_submit_contracts(self) -> None:
         self._check_review_and_submit(photo_count=1)
 
-    def _check_review_and_submit(self, photo_count: int) -> None:
-        source_dir = self.enterContext(tempfile.TemporaryDirectory())
-        first_path = Path(source_dir) / "first.jpg"
-        second_path = Path(source_dir) / "second.jpg"
-        Image.new("RGB", (12, 10), "red").save(first_path)
-        Image.new("RGB", (12, 10), "blue").save(second_path)
+    def _app_config(self) -> SimpleNamespace:
         commons_config = SimpleNamespace(
             username="Example@Uploader",
             password="secret",
@@ -1153,10 +1148,49 @@ class BatchUploadFlowTest(unittest.TestCase):
             image_detail="high",
             downsized_max_dimension=1600,
         )
-        app_config = SimpleNamespace(
+        return SimpleNamespace(
             commons=commons_config,
             openai=openai_config,
         )
+
+    def test_overwrite_requires_and_uses_custom_reason(self) -> None:
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        photo = directory / f"2026-01-02-03-04-05_DSC123_{'a' * 40}.jpg"
+        Image.new("RGB", (12, 10)).save(photo)
+        title = "File:Existing photo.jpg"
+        with (
+            patch("upload_commons.load_config", return_value=self._app_config()),
+            patch("upload_commons.VisionClient", self.FakeVisionClient),
+            patch("upload_commons.CommonsApi") as api_class,
+            patch("upload_commons._free_port", return_value=54321),
+            patch("upload_commons.Flask.run", autospec=True) as serve,
+            patch("upload_commons.threading.Thread"),
+            patch("upload_commons._schedule_exit"),
+        ):
+            api = api_class.return_value
+            api.search_files_by_raw_sha1.return_value = [title]
+            api.quality_image_nomination_count.return_value = 0
+            api.overwrite_file.return_value = "https://commons.wikimedia.org/wiki/File:Existing_photo.jpg"
+            run_app(photo)
+            client = serve.call_args.args[0].test_client()
+            self.assertIn('id="overwrite-reason-0"', client.get("/").get_data(as_text=True))
+            for fields in ({}, {"reason": "   "}, {"reason": None}):
+                with self.subTest(fields=fields):
+                    response = client.post("/overwrite", json={"title": title, **fields})
+                    self.assertEqual(response.status_code, 400)
+            api.overwrite_file.assert_not_called()
+
+            reason = "Corrected the white balance"
+            response = client.post("/overwrite", json={"title": title, "reason": f" {reason} "})
+            self.assertEqual(response.status_code, 200)
+            api.overwrite_file.assert_called_once_with(image_path=photo, title=title, summary=reason)
+
+    def _check_review_and_submit(self, photo_count: int) -> None:
+        source_dir = self.enterContext(tempfile.TemporaryDirectory())
+        first_path = Path(source_dir) / "first.jpg"
+        second_path = Path(source_dir) / "second.jpg"
+        Image.new("RGB", (12, 10), "red").save(first_path)
+        Image.new("RGB", (12, 10), "blue").save(second_path)
         category_graph = {
             "nodes": {
                 "Category:Deer in Nara": {
@@ -1173,7 +1207,7 @@ class BatchUploadFlowTest(unittest.TestCase):
             captured["app"] = app
 
         with (
-            patch("upload_commons.load_config", return_value=app_config),
+            patch("upload_commons.load_config", return_value=self._app_config()),
             patch("upload_commons.VisionClient", self.FakeVisionClient),
             patch("upload_commons.CommonsApi", self.FakeCommonsApi),
             patch("upload_commons._build_category_graph", return_value=category_graph),
